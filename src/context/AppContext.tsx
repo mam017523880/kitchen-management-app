@@ -125,6 +125,7 @@ interface AppContextValue {
     requireStaff2FA: boolean;
   }) => { ok: boolean; error?: string };
   toggleCompanyStatus: (companyId: string) => void;
+  deleteCompany: (companyId: string) => { ok: boolean; error?: string };
   createEmployee: (input: EmployeeFormInput & { companyName?: string; status: 'active' | 'suspended'; permissions: string[] }) => Promise<{
     ok: boolean;
     errors?: Record<string, string>;
@@ -244,7 +245,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {
         initial = null;
       }
-      if (!initial || !initial.companies?.length) {
+      if (!initial || !Array.isArray(initial.companies)) {
         initial = await createInitialSeedState();
         try {
           window.localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(initial));
@@ -1100,6 +1101,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
     },
     [session]
+  );
+
+  const deleteCompany = useCallback(
+    (companyId: string) => {
+      if (!session || session.role !== 'super_admin') {
+        return { ok: false, error: 'Unauthorized' };
+      }
+      const target = db.companies.find((c) => c.id === companyId);
+      if (!target) {
+        return { ok: false, error: 'Company not found' };
+      }
+      setDb((prev) => {
+        const { [companyId]: _removedTenant, ...remainingTenants } = prev.tenants;
+        return {
+          ...prev,
+          companies: prev.companies.filter((c) => c.id !== companyId),
+          employees: prev.employees.filter((e) => e.companyId !== companyId),
+          tenants: remainingTenants,
+        };
+      });
+      if (session.activeViewCompanyId === companyId) {
+        setSession((prev) => (prev ? { ...prev, activeViewCompanyId: null } : null));
+        setActiveView('super_admin');
+      }
+      return { ok: true };
+    },
+    [db.companies, session]
   );
 
   const createEmployee = useCallback(
@@ -2086,6 +2114,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         inspectCompanyContext,
         createCompany,
         toggleCompanyStatus,
+        deleteCompany,
         createEmployee,
         toggleEmployeeStatus,
         createBackupSnapshot,

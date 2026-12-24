@@ -8,6 +8,7 @@ import {
   DatabaseBackup,
   ShieldAlert,
   ExternalLink,
+  Trash2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { EmployeeFormModal } from './EmployeeFormModal';
@@ -23,6 +24,7 @@ export const SuperAdminView: React.FC = () => {
     language,
     createCompany,
     toggleCompanyStatus,
+    deleteCompany,
     inspectCompanyContext,
     createBackupSnapshot,
     showToast,
@@ -31,6 +33,7 @@ export const SuperAdminView: React.FC = () => {
   const [commandInput, setCommandInput] = useState('');
   const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
   const [companyModalOpen, setCompanyModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Company | null>(null);
 
   const [name, setName] = useState('');
   const [subdomain, setSubdomain] = useState('');
@@ -83,6 +86,17 @@ export const SuperAdminView: React.FC = () => {
     setSubdomain('');
     setCompanyCode('');
     setCompanyModalOpen(false);
+  };
+
+  const handleConfirmDeleteCompany = () => {
+    if (!deleteTarget) return;
+    const res = deleteCompany(deleteTarget.id);
+    if (!res.ok) {
+      showToast(res.error || 'Error', 'error');
+      return;
+    }
+    showToast(t('superAdmin.companyDeleted'), 'success');
+    setDeleteTarget(null);
   };
 
   const handleExportBackupJson = () => {
@@ -199,49 +213,66 @@ export const SuperAdminView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {db.companies.map((c) => {
-                const count = db.employees.filter((e) => e.companyId === c.id).length;
-                return (
-                  <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
-                    <td className="py-3 px-4 font-medium">{c.name}</td>
-                    <td className="py-3 px-4 font-mono-num text-xs text-slate-600 dark:text-slate-400">
-                      {c.subdomain}.kitchen.com
-                    </td>
-                    <td className="py-3 px-4 font-mono-num">{c.companyCode}</td>
-                    <td className="py-3 px-4 font-mono-num text-end">{count}</td>
-                    <td className="py-3 px-4 text-xs">
-                      <span
-                        className={
-                          c.status === 'active'
-                            ? 'text-emerald-600 dark:text-emerald-400 font-medium'
-                            : 'text-red-600 dark:text-red-400 font-medium'
-                        }
-                      >
-                        {tc(`status.${c.status}`)}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-end">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => inspectCompanyContext(c.id)}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium inline-flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              {db.companies.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 px-4 text-center text-sm text-slate-500 dark:text-slate-400">
+                    {tc('common.noData')}
+                  </td>
+                </tr>
+              ) : (
+                db.companies.map((c) => {
+                  const count = db.employees.filter((e) => e.companyId === c.id).length;
+                  return (
+                    <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
+                      <td className="py-3 px-4 font-medium">{c.name}</td>
+                      <td className="py-3 px-4 font-mono-num text-xs text-slate-600 dark:text-slate-400">
+                        {c.subdomain}.kitchen.com
+                      </td>
+                      <td className="py-3 px-4 font-mono-num">{c.companyCode}</td>
+                      <td className="py-3 px-4 font-mono-num text-end">{count}</td>
+                      <td className="py-3 px-4 text-xs">
+                        <span
+                          className={
+                            c.status === 'active'
+                              ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                              : 'text-red-600 dark:text-red-400 font-medium'
+                          }
                         >
-                          <ExternalLink className="w-3 h-3" />
-                          <span>{t('superAdmin.switchContext')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleCompanyStatus(c.id)}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          {c.status === 'active' ? tc('actions.suspend') : tc('actions.activate')}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                          {tc(`status.${c.status}`)}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-end">
+                        <div className="inline-flex items-center gap-2 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => inspectCompanyContext(c.id)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium inline-flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>{t('superAdmin.switchContext')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleCompanyStatus(c.id)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            {c.status === 'active' ? tc('actions.suspend') : tc('actions.activate')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(c)}
+                            aria-label={`${tc('actions.delete')} ${c.name}`}
+                            className="px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 text-xs font-medium inline-flex items-center gap-1 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{tc('actions.delete')}</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -370,6 +401,62 @@ export const SuperAdminView: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Company Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setDeleteTarget(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setDeleteTarget(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-[#0F172A] border border-red-200 dark:border-red-900/60 rounded-xl p-6 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                  {t('superAdmin.deleteCompanyTitle')}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {t('superAdmin.deleteCompanyWarning', {
+                    name: deleteTarget.name,
+                    code: deleteTarget.companyCode,
+                    count: db.employees.filter((e) => e.companyId === deleteTarget.id).length,
+                  })}
+                </p>
+                <div className="text-xs font-mono-num text-slate-500 dark:text-slate-400">
+                  {deleteTarget.subdomain}.kitchen.com
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {tc('actions.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteCompany}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{tc('actions.delete')}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

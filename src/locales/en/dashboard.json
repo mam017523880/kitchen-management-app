@@ -46,6 +46,9 @@
     "exportJson": "Export Platform JSON",
     "backupSuccess": "Backup snapshot recorded",
     "companyCreated": "Company tenant provisioned with isolated workspace",
+    "deleteCompanyTitle": "Delete Company",
+    "deleteCompanyWarning": "Permanently remove {{name}} ({{code}}), all {{count}} employee accounts, and all isolated workspace data? This cannot be undone.",
+    "companyDeleted": "Company and its isolated workspace data have been removed",
     "isolationRule": "Company users cannot access this console or modify platform settings."
   },
   "employees": {
