@@ -46,7 +46,11 @@
     "invalidCompany": "Company subdomain and 4-digit ID do not match any active tenant.",
     "invalidCredentials": "Invalid username or password.",
     "invalidTotp": "Invalid authenticator or recovery code.",
-    "suspendedAccount": "This account or company is currently suspended."
+    "suspendedAccount": "This account or company is currently suspended.",
+    "unauthorizedDomain": "This domain ({{domain}}) is not yet authorized for Google Sign-In. Add it in Firebase Console under Authentication > Settings > Authorized domains.",
+    "unauthorizedGoogleAccount": "This Google account is not authorized to access this platform or any active company tenant.",
+    "googleCancelled": "Google Sign-In was cancelled.",
+    "googleSignInFailed": "Unable to complete Google Sign-In. Please try again."
   },
   "enroll": {
     "title": "Enroll Two-Factor Authentication",

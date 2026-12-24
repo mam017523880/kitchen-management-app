@@ -15,9 +15,8 @@ import {
 import { useApp } from '../context/AppContext';
 import { LanguageToggle } from './LanguageToggle';
 import { TotpQrPanel } from './TotpQrPanel';
-import { HERO_BANNER_PATH } from '../lib/seedData';
-import { resolveSubdomainFromLocation, evaluatePasswordStrength } from '../lib/securityCore';
-import { generateTotpCode } from '../lib/cryptoTotp';
+import { HERO_BANNER_PATH, SUPER_ADMIN_ACCOUNT } from '../lib/seedData';
+import { resolveSubdomainFromLocation, evaluatePasswordStrength, normalizeDigits } from '../lib/securityCore';
 
 export const LoginPage: React.FC = () => {
   const { t } = useTranslation('auth');
@@ -33,27 +32,25 @@ export const LoginPage: React.FC = () => {
     pending2FA,
     clearPending2FA,
     loginWithGoogle,
-    quickPreviewLogin,
     requestPasswordResetOtp,
     verifyResetOtpAndChangePassword,
     showToast,
   } = useApp();
 
-  const [subdomain, setSubdomain] = useState('aurora');
-  const [companyCode, setCompanyCode] = useState('1042');
-  const [username, setUsername] = useState('admin.aurora');
-  const [password, setPassword] = useState('Kitchen@2026');
+  const [subdomain, setSubdomain] = useState('');
+  const [companyCode, setCompanyCode] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
-  const [livePreviewTotp, setLivePreviewTotp] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   // Forgot Password modal state
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotStep, setForgotStep] = useState<1 | 2 | 3>(1);
-  const [forgotSubdomain, setForgotSubdomain] = useState('aurora');
-  const [forgotIdentifier, setForgotIdentifier] = useState('admin.aurora');
+  const [forgotSubdomain, setForgotSubdomain] = useState('');
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
   const [forgotPreviewOtp, setForgotPreviewOtp] = useState('');
   const [forgotOtp, setForgotOtp] = useState('');
   const [forgotNewPw, setForgotNewPw] = useState('');
@@ -75,29 +72,7 @@ export const LoginPage: React.FC = () => {
     }
   }, [db.companies]);
 
-  // Show current preview TOTP code when 2FA step opens for sandbox testing
-  useEffect(() => {
-    if (!pending2FA) {
-      setLivePreviewTotp('');
-      return;
-    }
-    const secret = pending2FA.needsEnrollment
-      ? pending2FA.enrollSecret
-      : pending2FA.employee?.totpSecretBase32;
-    if (!secret) return;
-    let mounted = true;
-    const refresh = () => {
-      generateTotpCode(secret).then((code) => {
-        if (mounted) setLivePreviewTotp(code);
-      });
-    };
-    refresh();
-    const id = setInterval(refresh, 5000);
-    return () => {
-      mounted = false;
-      clearInterval(id);
-    };
-  }, [pending2FA]);
+
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -148,7 +123,12 @@ export const LoginPage: React.FC = () => {
     setErrorMsg('');
     const res = await loginWithGoogle();
     if (!res.ok && res.error) {
-      setErrorMsg(res.error);
+      setErrorMsg(
+        t(`login.${res.error}`, {
+          domain: typeof window !== 'undefined' ? window.location.hostname : '',
+          defaultValue: t('login.googleSignInFailed'),
+        })
+      );
     }
   };
 
@@ -313,7 +293,7 @@ export const LoginPage: React.FC = () => {
                         required
                         maxLength={4}
                         value={companyCode}
-                        onChange={(e) => setCompanyCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        onChange={(e) => setCompanyCode(normalizeDigits(e.target.value).replace(/\D/g, '').slice(0, 4))}
                         placeholder="1042"
                         className="w-full px-3 py-2 text-sm font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
@@ -416,24 +396,13 @@ export const LoginPage: React.FC = () => {
                 {pending2FA.needsEnrollment && pending2FA.enrollSecret && (
                   <TotpQrPanel
                     secret={pending2FA.enrollSecret}
-                    username={pending2FA.employee?.username || 'user'}
-                    companyName={pending2FA.company?.name || 'Kitchen Management'}
+                    username={pending2FA.employee?.username || (pending2FA.isSuperAdmin ? SUPER_ADMIN_ACCOUNT.username : 'user')}
+                    companyName={pending2FA.company?.name || (pending2FA.isSuperAdmin ? SUPER_ADMIN_ACCOUNT.companyName : 'Kitchen Management')}
                     recoveryCodes={pending2FA.enrollRecoveryCodes}
                   />
                 )}
 
-                {!pending2FA.needsEnrollment && livePreviewTotp && (
-                  <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
-                    <span className="text-slate-600 dark:text-slate-400">{t('login.totpHint')}</span>
-                    <button
-                      type="button"
-                      onClick={() => setTotpCode(livePreviewTotp)}
-                      className="font-mono-num font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                    >
-                      {livePreviewTotp}
-                    </button>
-                  </div>
-                )}
+
 
                 {errorMsg && (
                   <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300">
@@ -481,61 +450,7 @@ export const LoginPage: React.FC = () => {
               </div>
             )}
 
-            {/* Quick Workspace Preview Panel */}
-            <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
-              <div className="space-y-0.5">
-                <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                  {t('login.previewAccess')}
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {t('login.previewDesc')}
-                </p>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => quickPreviewLogin('super_admin')}
-                  className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap truncate cursor-pointer"
-                >
-                  {t('login.demoSuperAdmin')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickPreviewLogin('aurora_admin')}
-                  className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap truncate cursor-pointer"
-                >
-                  {t('login.demoAdmin')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickPreviewLogin('aurora_manager')}
-                  className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap truncate cursor-pointer"
-                >
-                  {t('login.demoManager')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickPreviewLogin('aurora_supervisor')}
-                  className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap truncate cursor-pointer"
-                >
-                  {t('login.demoSupervisor')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickPreviewLogin('aurora_staff')}
-                  className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap truncate cursor-pointer"
-                >
-                  {t('login.demoStaff')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickPreviewLogin('saffron_admin')}
-                  className="px-3 py-2 text-xs font-medium rounded-lg border border-amber-300/60 dark:border-amber-800/70 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-amber-800 dark:text-amber-300 transition-colors whitespace-nowrap truncate cursor-pointer"
-                >
-                  {t('login.demoCompanyB')}
-                </button>
-              </div>
-            </div>
+
           </div>
         </section>
       </main>

@@ -7,6 +7,7 @@ import {
   evaluateTemperature,
   findTenantCompany,
   getRolePermissions,
+  normalizeDigits,
   requiresTwoFactor,
   resolveSubdomainFromLocation,
   validateImageFile,
@@ -250,3 +251,11 @@ test('Photo upload validator rejects non-images and oversized payloads', () => {
   assert.equal(validateImageFile({ type: 'application/pdf', size: 1000 }).valid, false);
   assert.equal(validateImageFile({ type: 'image/png', size: 3 * 1024 * 1024 }).valid, false);
 });
+
+test('normalizeDigits converts Bangla and Arabic-Indic numerals to ASCII digits', () => {
+  assert.equal(normalizeDigits('০০০০'), '0000');
+  assert.equal(normalizeDigits('১০৪২'), '1042');
+  assert.equal(normalizeDigits('٠٥٧١'), '0571');
+  assert.equal(normalizeDigits('0000'), '0000');
+});
+

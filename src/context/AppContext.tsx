@@ -22,7 +22,7 @@ import type {
 import {
   createInitialSeedState,
   DEFAULT_KITCHEN_SECTIONS,
-  PREVIEW_TOTP_SECRETS,
+  SUPER_ADMIN_ACCOUNT,
   type AppDatabaseState,
 } from '../lib/seedData';
 import {
@@ -37,6 +37,7 @@ import {
   findTenantCompany,
   LOCKOUT_DURATION_MS,
   MAX_FAILED_LOGIN_ATTEMPTS,
+  normalizeDigits,
   requiresTwoFactor,
   SESSION_TTL_MS,
   validateNewEmployee,
@@ -106,7 +107,6 @@ interface AppContextValue {
   }) => Promise<{ ok: boolean; error?: string; require2FA?: boolean; needsEnrollment?: boolean }>;
   complete2FALogin: (code: string, isRecovery?: boolean) => Promise<{ ok: boolean; error?: string }>;
   loginWithGoogle: () => Promise<{ ok: boolean; error?: string }>;
-  quickPreviewLogin: (target: 'super_admin' | 'aurora_admin' | 'aurora_manager' | 'aurora_supervisor' | 'aurora_staff' | 'saffron_admin') => void;
   logout: () => Promise<void>;
 
   // Password reset OTP
@@ -489,7 +489,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       username: string;
       password: string;
     }) => {
-      const company = findTenantCompany(db.companies, params.subdomainOrName, params.companyCode);
+      const normalizedSub = params.subdomainOrName.trim().toLowerCase();
+      const normalizedCode = normalizeDigits(params.companyCode).trim();
+      const normalizedUser = params.username.trim().toLowerCase();
+
+      // Platform Owner Super Admin credential login (kitchen-management-app / 0000)
+      if (
+        normalizedSub === SUPER_ADMIN_ACCOUNT.companyName.toLowerCase() &&
+        normalizedCode === SUPER_ADMIN_ACCOUNT.companyCode
+      ) {
+        const secKey = 'km_super_admin_sec_v1';
+        let sec: {
+          totpSecretBase32?: string;
+          recoveryCodeHashes?: string[];
+          failedAttempts: number;
+          lockedUntil?: string | null;
+        } = { failedAttempts: 0, lockedUntil: null };
+        try {
+          const rawSec = window.localStorage.getItem(secKey);
+          if (rawSec) sec = { ...sec, ...JSON.parse(rawSec) };
+        } catch {
+          // Ignore corrupt local state
+        }
+
+        if (sec.lockedUntil && new Date(sec.lockedUntil).getTime() > Date.now()) {
+          return { ok: false, error: 'lockoutError' };
+        }
+
+        const userMatches =
+          normalizedUser === SUPER_ADMIN_ACCOUNT.username.toLowerCase() ||
+          normalizedUser === SUPER_ADMIN_ACCOUNT.email.toLowerCase();
+        const pwValid = userMatches
+          ? await verifyPassword(params.password, SUPER_ADMIN_ACCOUNT.passwordHash)
+          : false;
+
+        if (!userMatches || !pwValid) {
+          const nextAttempts = (sec.failedAttempts || 0) + 1;
+          const lockedUntil =
+            nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS
+              ? new Date(Date.now() + LOCKOUT_DURATION_MS).toISOString()
+              : null;
+          window.localStorage.setItem(
+            secKey,
+            JSON.stringify({ ...sec, failedAttempts: nextAttempts, lockedUntil })
+          );
+          return { ok: false, error: lockedUntil ? 'lockoutError' : 'invalidCredentials' };
+        }
+
+        window.localStorage.setItem(
+          secKey,
+          JSON.stringify({ ...sec, failedAttempts: 0, lockedUntil: null })
+        );
+
+        if (!sec.totpSecretBase32) {
+          const enrollSecret = generateTotpSecret();
+          const enrollRecoveryCodes = generateRecoveryCodes(8);
+          setPending2FA({
+            employee: null,
+            company: {
+              id: 'platform_super_admin',
+              name: SUPER_ADMIN_ACCOUNT.companyName,
+              subdomain: SUPER_ADMIN_ACCOUNT.companyName,
+              companyCode: SUPER_ADMIN_ACCOUNT.companyCode,
+              status: 'active',
+              plan: 'enterprise',
+              country: SUPER_ADMIN_ACCOUNT.country,
+              brandColor: '#2563EB',
+              requireStaff2FA: true,
+              createdAt: new Date().toISOString(),
+            },
+            isSuperAdmin: true,
+            needsEnrollment: true,
+            enrollSecret,
+            enrollRecoveryCodes,
+          });
+          return { ok: true, require2FA: true, needsEnrollment: true };
+        }
+
+        setPending2FA({
+          employee: null,
+          company: null,
+          isSuperAdmin: true,
+          needsEnrollment: false,
+        });
+        return { ok: true, require2FA: true, needsEnrollment: false };
+      }
+
+      const company = findTenantCompany(db.companies, params.subdomainOrName, normalizedCode);
       if (!company) {
         return { ok: false, error: 'invalidCompany' };
       }
@@ -499,7 +585,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const emp = db.employees.find(
         (e) =>
           e.companyId === company.id &&
-          e.username.toLowerCase() === params.username.trim().toLowerCase()
+          e.username.toLowerCase() === normalizedUser
       );
       if (!emp) {
         return { ok: false, error: 'invalidCredentials' };
@@ -603,14 +689,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (code: string, isRecovery = false) => {
       if (!pending2FA) return { ok: false, error: 'invalidTotp' };
 
+      const superSecKey = 'km_super_admin_sec_v1';
+      let superSec: {
+        totpSecretBase32?: string;
+        recoveryCodeHashes?: string[];
+        failedAttempts?: number;
+        lockedUntil?: string | null;
+      } = {};
+      if (pending2FA.isSuperAdmin) {
+        try {
+          const rawSec = window.localStorage.getItem(superSecKey);
+          if (rawSec) superSec = JSON.parse(rawSec);
+        } catch {
+          superSec = {};
+        }
+      }
+
       const secret = pending2FA.needsEnrollment
         ? pending2FA.enrollSecret
         : pending2FA.isSuperAdmin
-        ? PREVIEW_TOTP_SECRETS.superAdmin
+        ? superSec.totpSecretBase32
         : pending2FA.employee?.totpSecretBase32;
 
       let verified = false;
-      if (isRecovery && pending2FA.employee && !pending2FA.needsEnrollment) {
+      if (isRecovery && pending2FA.isSuperAdmin && !pending2FA.needsEnrollment) {
+        const hash = await sha256Hex(code.trim().toUpperCase());
+        const hashes = superSec.recoveryCodeHashes || [];
+        if (hashes.includes(hash)) {
+          verified = true;
+          window.localStorage.setItem(
+            superSecKey,
+            JSON.stringify({
+              ...superSec,
+              recoveryCodeHashes: hashes.filter((h) => h !== hash),
+            })
+          );
+        }
+      } else if (isRecovery && pending2FA.employee && !pending2FA.needsEnrollment) {
         const hash = await sha256Hex(code.trim().toUpperCase());
         if (pending2FA.employee.recoveryCodeHashes.includes(hash)) {
           verified = true;
@@ -618,7 +733,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setDb((prev) => ({
             ...prev,
             employees: prev.employees.map((e) =>
-              e.id === pending2FA.employee?.id
+              e.id === pending2FA.employee!.id
                 ? { ...e, recoveryCodeHashes: e.recoveryCodeHashes.filter((h) => h !== hash) }
                 : e
             ),
@@ -633,15 +748,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (pending2FA.isSuperAdmin) {
+        if (pending2FA.needsEnrollment && pending2FA.enrollSecret && pending2FA.enrollRecoveryCodes) {
+          const hashes = await Promise.all(
+            pending2FA.enrollRecoveryCodes.map((c) => sha256Hex(c))
+          );
+          window.localStorage.setItem(
+            superSecKey,
+            JSON.stringify({
+              totpSecretBase32: pending2FA.enrollSecret,
+              recoveryCodeHashes: hashes,
+              failedAttempts: 0,
+              lockedUntil: null,
+            })
+          );
+        }
         setSession({
-          userId: 'super_admin',
+          userId: SUPER_ADMIN_ACCOUNT.userId,
           companyId: null,
           activeViewCompanyId: null,
           role: 'super_admin',
-          fullName: 'Platform Owner',
-          username: 'superadmin',
-          employeeCode: '0000',
-          email: SUPER_ADMIN_EMAIL,
+          fullName: SUPER_ADMIN_ACCOUNT.fullName,
+          username: SUPER_ADMIN_ACCOUNT.username,
+          employeeCode: SUPER_ADMIN_ACCOUNT.employeeCode,
+          email: SUPER_ADMIN_ACCOUNT.email,
           language,
           totpVerified: true,
           isFirebaseAuth: false,
@@ -725,83 +854,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const auth = getFirebaseAuth();
       const result = await signInWithPopup(auth, googleProvider);
       const user = result.user;
-      const isOwner = user.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+      const email = (user.email || '').trim().toLowerCase();
+      const isOwner = Boolean(email) && user.emailVerified !== false && email === SUPER_ADMIN_EMAIL.toLowerCase();
+
+      if (isOwner) {
+        setSession({
+          userId: SUPER_ADMIN_ACCOUNT.userId,
+          companyId: null,
+          activeViewCompanyId: null,
+          role: 'super_admin',
+          fullName: SUPER_ADMIN_ACCOUNT.fullName,
+          username: SUPER_ADMIN_ACCOUNT.username,
+          employeeCode: SUPER_ADMIN_ACCOUNT.employeeCode,
+          email: SUPER_ADMIN_ACCOUNT.email,
+          language,
+          totpVerified: true,
+          isFirebaseAuth: true,
+          expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
+        });
+        setActiveView('super_admin');
+        return { ok: true };
+      }
+
+      const matchedEmp = db.employees.find(
+        (e) => e.email.trim().toLowerCase() === email && e.status === 'active'
+      );
+      const matchedCompany = matchedEmp
+        ? db.companies.find((c) => c.id === matchedEmp.companyId && c.status === 'active')
+        : undefined;
+
+      if (!matchedEmp || !matchedCompany) {
+        await signOut(auth).catch(() => {});
+        return { ok: false, error: 'unauthorizedGoogleAccount' };
+      }
+
+      setUserLanguage(matchedEmp.language);
       setSession({
-        userId: isOwner ? 'super_admin' : user.uid,
-        companyId: isOwner ? null : 'comp_aurora',
-        activeViewCompanyId: null,
-        role: isOwner ? 'super_admin' : 'admin',
-        fullName: user.displayName || user.email || 'Authorized User',
-        username: (user.email || 'user').split('@')[0],
-        employeeCode: isOwner ? '0000' : '1001',
-        email: user.email || '',
-        language,
+        userId: matchedEmp.id,
+        companyId: matchedCompany.id,
+        role: matchedEmp.role,
+        fullName: matchedEmp.fullName,
+        username: matchedEmp.username,
+        employeeCode: matchedEmp.employeeCode,
+        email: matchedEmp.email,
+        language: matchedEmp.language,
         totpVerified: true,
         isFirebaseAuth: true,
         expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
       });
-      setActiveView(isOwner ? 'super_admin' : 'dashboard');
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Google sign-in cancelled' };
-    }
-  }, [language]);
-
-  const quickPreviewLogin = useCallback(
-    (
-      target:
-        | 'super_admin'
-        | 'aurora_admin'
-        | 'aurora_manager'
-        | 'aurora_supervisor'
-        | 'aurora_staff'
-        | 'saffron_admin'
-    ) => {
-      if (target === 'super_admin') {
-        setSession({
-          userId: 'super_admin',
-          companyId: null,
-          activeViewCompanyId: null,
-          role: 'super_admin',
-          fullName: 'Platform Owner',
-          username: 'superadmin',
-          employeeCode: '0000',
-          email: SUPER_ADMIN_EMAIL,
-          language,
-          totpVerified: true,
-          isFirebaseAuth: false,
-          expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
-        });
-        setActiveView('super_admin');
-        return;
-      }
-
-      const map: Record<string, string> = {
-        aurora_admin: 'emp_au_1001',
-        aurora_manager: 'emp_au_1002',
-        aurora_supervisor: 'emp_au_1003',
-        aurora_staff: 'emp_au_1004',
-        saffron_admin: 'emp_sf_2001',
-      };
-      const emp = db.employees.find((e) => e.id === map[target]);
-      if (!emp) return;
-      setSession({
-        userId: emp.id,
-        companyId: emp.companyId,
-        role: emp.role,
-        fullName: emp.fullName,
-        username: emp.username,
-        employeeCode: emp.employeeCode,
-        email: emp.email,
-        language,
-        totpVerified: emp.totpEnabled,
-        isFirebaseAuth: false,
-        expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
-      });
       setActiveView('dashboard');
-    },
-    [db.employees, language]
-  );
+      return { ok: true };
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const msg = err instanceof Error ? err.message : '';
+      if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+        return { ok: false, error: 'unauthorizedDomain' };
+      }
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return { ok: false, error: 'googleCancelled' };
+      }
+      return { ok: false, error: 'googleSignInFailed' };
+    }
+  }, [db.companies, db.employees, language, setUserLanguage]);
 
   const logout = useCallback(async () => {
     setSession(null);
@@ -1963,7 +2080,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         attemptCredentialsLogin,
         complete2FALogin,
         loginWithGoogle,
-        quickPreviewLogin,
         logout,
         requestPasswordResetOtp,
         verifyResetOtpAndChangePassword,

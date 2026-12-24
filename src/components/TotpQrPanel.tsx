@@ -17,7 +17,7 @@ export const TotpQrPanel: React.FC<TotpQrPanelProps> = ({
   username,
   companyName,
   recoveryCodes,
-  showLivePreviewCode = true,
+  showLivePreviewCode = false,
 }) => {
   const { t } = useTranslation('auth');
   const { t: tc } = useTranslation('common');
@@ -60,7 +60,7 @@ export const TotpQrPanel: React.FC<TotpQrPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+      <div className="flex flex-col items-center gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
         <div className="w-40 h-40 shrink-0 rounded-lg bg-white p-2 border border-slate-200 flex items-center justify-center">
           {qrDataUrl ? (
             <img src={qrDataUrl} alt="TOTP QR code" className="w-full h-full object-contain" />
@@ -68,12 +68,12 @@ export const TotpQrPanel: React.FC<TotpQrPanelProps> = ({
             <ShieldCheck className="w-10 h-10 text-slate-400" />
           )}
         </div>
-        <div className="flex-1 space-y-2 text-start w-full">
+        <div className="space-y-2 text-start w-full">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {t('enroll.manualKey')}
           </div>
           <div className="flex items-center gap-2">
-            <code className="flex-1 px-3 py-2 text-xs font-mono-num rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 break-all">
+            <code className="flex-1 min-w-0 px-3 py-2 text-xs font-mono-num rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 break-all">
               {secret}
             </code>
             <button
@@ -104,11 +104,11 @@ export const TotpQrPanel: React.FC<TotpQrPanelProps> = ({
           <p className="text-xs text-amber-800/80 dark:text-amber-400/90">
             {t('enroll.recoveryWarning')}
           </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+          <div className="grid grid-cols-2 gap-2 pt-1">
             {recoveryCodes.map((code) => (
               <code
                 key={code}
-                className="px-2.5 py-1.5 text-xs font-mono-num text-center rounded bg-white dark:bg-slate-950 border border-amber-200 dark:border-amber-900/50 text-slate-900 dark:text-slate-100"
+                className="px-2.5 py-1.5 text-xs font-mono-num text-center whitespace-nowrap rounded bg-white dark:bg-slate-950 border border-amber-200 dark:border-amber-900/50 text-slate-900 dark:text-slate-100"
               >
                 {code}
               </code>

@@ -13,6 +13,18 @@ export const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
+export function normalizeDigits(value: string): string {
+  const bnDigits = '০১২৩৪৫৬৭৮৯';
+  const arDigits = '٠١٢٣٤٥٦٧٨٩';
+  return value.replace(/[০-৯٠-٩]/g, (ch) => {
+    const bnIdx = bnDigits.indexOf(ch);
+    if (bnIdx !== -1) return String(bnIdx);
+    const arIdx = arDigits.indexOf(ch);
+    if (arIdx !== -1) return String(arIdx);
+    return ch;
+  });
+}
+
 /**
  * Resolves company subdomain from URL hostname or ?tenant= query parameter.
  * E.g. https://aurora.kitchen.com -> "aurora"

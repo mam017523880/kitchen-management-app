@@ -64,6 +64,23 @@ export const PREVIEW_TOTP_SECRETS = {
   superAdmin: 'ORSXG5A3DFQWY3DPEB',
 };
 
+// Platform Owner Super Admin credential record (password stored solely as salted PBKDF2-SHA256 hash)
+export const SUPER_ADMIN_ACCOUNT = {
+  userId: 'super_admin',
+  companyName: 'kitchen-management-app',
+  companyCode: '0000',
+  employeeCode: '0000',
+  role: 'super_admin' as const,
+  fullName: 'Jaynal Abedin',
+  username: 'Jaynal Abedin',
+  mobile: '0571001235',
+  email: 'mam017523880@gmail.com',
+  country: 'Bangladesh',
+  department: '',
+  passwordHash:
+    'pbkdf2$c9fb78ac53d70bda28b2ab60c473f823$655d3e46620b1c9ffbf57764e68dd180ff92dc78a7f26ed9af08a2c80574f84d',
+};
+
 export interface AppDatabaseState {
   companies: Company[];
   employees: Employee[];
