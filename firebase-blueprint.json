@@ -1,0 +1,254 @@
+{
+  "entities": {
+    "Company": {
+      "title": "Company",
+      "description": "Independent tenant company workspace resolved by unique subdomain and 4-digit code.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subdomain": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9-]+$" },
+        "companyCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "plan": { "type": "string", "enum": ["enterprise", "standard", "trial"] },
+        "country": { "type": "string", "maxLength": 80 },
+        "brandColor": { "type": "string", "maxLength": 16 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "requireStaff2FA": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "subdomain", "companyCode", "status", "plan", "createdAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Tenant membership and RBAC role document used as Master Gate in security rules.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "companyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["admin", "manager", "supervisor", "staff"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "language": { "type": "string", "enum": ["bn", "en", "ar"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "companyId", "role", "status", "createdAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Non-sensitive employee directory profile scoped strictly within a single company.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "employeeCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9._-]+$" },
+        "role": { "type": "string", "enum": ["admin", "manager", "supervisor", "staff"] },
+        "department": { "type": "string", "maxLength": 100 },
+        "country": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "language": { "type": "string", "enum": ["bn", "en", "ar"] },
+        "totpEnabled": { "type": "boolean" },
+        "permissions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "fullName", "employeeCode", "username", "role", "status", "language", "createdAt"]
+    },
+    "EmployeePrivate": {
+      "title": "EmployeePrivate",
+      "description": "Isolated PII record (email, mobile, password/TOTP hashes) readable only by self, company admin, or super admin.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 40 },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "totpSecretHash": { "type": "string", "maxLength": 256 },
+        "recoveryCodeHashes": { "type": "array" }
+      },
+      "required": ["companyId", "email", "mobile"]
+    },
+    "KitchenSection": {
+      "title": "KitchenSection",
+      "description": "Central kitchen section or department (e.g. Beef Room, Chiller Room).",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "name", "status", "createdAt"]
+    },
+    "ChecklistTemplate": {
+      "title": "ChecklistTemplate",
+      "description": "Versioned operational checklist template item. Edits increment version without destroying history.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["opening", "closing", "operation", "cleaning", "food_safety", "temperature", "equipment", "hygiene", "maintenance"] },
+        "sectionId": { "type": "string", "maxLength": 128 },
+        "assignedEmployeeId": { "type": "string", "maxLength": 128 },
+        "priority": { "type": "string", "enum": ["low", "normal", "high", "critical"] },
+        "deadline": { "type": "string", "maxLength": 40 },
+        "recurrence": { "type": "string", "enum": ["daily", "weekly", "shift", "once"] },
+        "requirePhoto": { "type": "boolean" },
+        "requireTemp": { "type": "boolean" },
+        "tempMin": { "type": "number" },
+        "tempMax": { "type": "number" },
+        "version": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "title", "category", "sectionId", "priority", "version", "active", "createdAt"]
+    },
+    "ChecklistSubmission": {
+      "title": "ChecklistSubmission",
+      "description": "Checklist task execution record moving through PENDING -> IN_PROGRESS -> SUBMITTED -> UNDER_REVIEW -> APPROVED / REJECTED.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "templateVersion": { "type": "number" },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 40 },
+        "sectionId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "employeeUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "submitted", "under_review", "approved", "rejected"] },
+        "temperatureReading": { "type": "number" },
+        "photoUrl": { "type": "string", "maxLength": 200000 },
+        "employeeComment": { "type": "string", "maxLength": 1000 },
+        "supervisorComment": { "type": "string", "maxLength": 1000 },
+        "rejectionReason": { "type": "string", "maxLength": 1000 },
+        "reviewerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "templateId", "employeeUid", "status", "createdAt"]
+    },
+    "Equipment": {
+      "title": "Equipment",
+      "description": "Refrigerator, freezer, or cold-chain equipment unit with configured safe temperature range.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["chiller", "freezer", "prep_cooler", "blast_chiller", "dry_storage"] },
+        "minTemp": { "type": "number" },
+        "maxTemp": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "name", "code", "minTemp", "maxTemp", "createdAt"]
+    },
+    "TemperatureLog": {
+      "title": "TemperatureLog",
+      "description": "Immutable temperature reading record with alert flag and corrective action.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "equipmentId": { "type": "string", "maxLength": 128 },
+        "reading": { "type": "number" },
+        "minTemp": { "type": "number" },
+        "maxTemp": { "type": "number" },
+        "isAlert": { "type": "boolean" },
+        "employeeUid": { "type": "string", "maxLength": 128 },
+        "correctiveAction": { "type": "string", "maxLength": 1000 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "equipmentId", "reading", "isAlert", "employeeUid", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time company group message preserving exact original script (Bangla, English, or Arabic).",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["admin", "manager", "supervisor", "staff"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "attachmentUrl": { "type": "string", "maxLength": 200000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Company-wide announcement published by Admin, Manager, or Supervisor.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "priority": { "type": "string", "enum": ["normal", "important", "urgent", "critical"] },
+        "pinned": { "type": "boolean" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "title", "description", "authorUid", "priority", "pinned", "createdAt"]
+    },
+    "Alarm": {
+      "title": "Alarm",
+      "description": "Personal customizable employee alarm scoped strictly to its owner.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "time": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$", "maxLength": 5 },
+        "scheduleType": { "type": "string", "enum": ["daily", "weekly", "custom"] },
+        "days": { "type": "array" },
+        "customDate": { "type": "string", "maxLength": 12 },
+        "ringtone": { "type": "string", "maxLength": 40 },
+        "enabled": { "type": "boolean" },
+        "snoozeMinutes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "ownerUid", "title", "time", "scheduleType", "ringtone", "enabled", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only audit trail entry.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 100 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "actorUid", "action", "targetType", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/companies/{companyId}": { "schema": "Company", "description": "Tenant company workspace record." },
+    "/companies/{companyId}/members/{uid}": { "schema": "Member", "description": "Tenant membership and RBAC role lookup." },
+    "/companies/{companyId}/employees/{employeeId}": { "schema": "Employee", "description": "Company employee directory." },
+    "/companies/{companyId}/employees/{employeeId}/private/info": { "schema": "EmployeePrivate", "description": "Isolated employee PII and hashes." },
+    "/companies/{companyId}/sections/{sectionId}": { "schema": "KitchenSection", "description": "Kitchen sections and departments." },
+    "/companies/{companyId}/checklists/{checklistId}": { "schema": "ChecklistTemplate", "description": "Versioned checklist templates." },
+    "/companies/{companyId}/submissions/{submissionId}": { "schema": "ChecklistSubmission", "description": "Checklist task verification records." },
+    "/companies/{companyId}/equipment/{equipmentId}": { "schema": "Equipment", "description": "Monitored refrigerators and freezers." },
+    "/companies/{companyId}/temperatureLogs/{logId}": { "schema": "TemperatureLog", "description": "Immutable temperature logs." },
+    "/companies/{companyId}/messages/{messageId}": { "schema": "ChatMessage", "description": "Real-time company group chat." },
+    "/companies/{companyId}/notices/{noticeId}": { "schema": "Notice", "description": "Company notice board announcements." },
+    "/companies/{companyId}/alarms/{alarmId}": { "schema": "Alarm", "description": "Personal employee alarms." },
+    "/companies/{companyId}/auditLogs/{auditId}": { "schema": "AuditLog", "description": "Immutable append-only audit trail." }
+  }
+}

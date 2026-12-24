@@ -1,0 +1,6 @@
+{
+  "name": "Kitchen Management",
+  "description": "Enterprise Multi-Tenant Central Kitchen Management System with tenant isolation, role-based access control, checklist verification, temperature monitoring, real-time group chat, personal alarms, audit logs, and strict trilingual support (Bangla, English, Arabic RTL).",
+  "requestFramePermissions": ["camera", "microphone", "notifications"],
+  "majorCapabilities": []
+}

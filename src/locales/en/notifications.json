@@ -1,0 +1,86 @@
+{
+  "title": "Notifications",
+  "markAllRead": "Mark All Read",
+  "unread": "Unread",
+  "empty": "You are all caught up",
+  "chat": {
+    "title": "Company Group Chat",
+    "subtitle": "Real-time team communication scoped strictly to your company. Original message text is always preserved.",
+    "placeholder": "Write a message in Bangla, English, or Arabic...",
+    "send": "Send",
+    "searchPlaceholder": "Search messages...",
+    "attachImage": "Attach Image",
+    "readBy": "Read by",
+    "mixedLangNote": "Messages are displayed verbatim in their original language without automatic translation."
+  },
+  "notices": {
+    "title": "Company Notice Board",
+    "subtitle": "Official announcements published by Admins, Managers, and Supervisors.",
+    "publish": "Publish Notice",
+    "noticeTitle": "Notice Title",
+    "noticeBody": "Description",
+    "priority": "Priority Level",
+    "expiresAt": "Expiration Date",
+    "pinNotice": "Pin Notice to Top",
+    "pinned": "Pinned",
+    "readOnlyHint": "Staff accounts can read notices but cannot publish or edit them.",
+    "markRead": "Mark as Read",
+    "read": "Read",
+    "items": {
+      "ntc_au_1": {
+        "title": "Cold-Chain Calibration Inspection — Friday 06:30",
+        "description": "Municipal food safety inspectors will review Chiller 01, Freezer Vault A, and all temperature logs from the past 14 days. Ensure corrective actions are documented on every alert."
+      },
+      "ntc_au_2": {
+        "title": "Updated Quaternary Sanitizer Dilution Ratio",
+        "description": "Use 200 ppm dilution verified with test strips before every opening shift in Beef Room and Chicken Room."
+      },
+      "ntc_sf_1": {
+        "title": "Dhaka Central Kitchen Quarterly Hygiene Audit",
+        "description": "All supervisors must verify closing sanitation photos daily."
+      }
+    }
+  },
+  "alarms": {
+    "title": "Personal Kitchen Alarms",
+    "subtitle": "Independent customizable alarms with built-in ringtones and snooze support.",
+    "addAlarm": "Add Alarm",
+    "editAlarm": "Edit Alarm",
+    "alarmTitle": "Alarm Title",
+    "alarmDesc": "Description",
+    "schedule": "Schedule",
+    "daily": "Daily",
+    "weekly": "Weekly",
+    "custom": "Custom Date",
+    "ringtone": "Ringtone",
+    "snooze": "Snooze (minutes)",
+    "snoozeNow": "Snooze",
+    "dismiss": "Dismiss",
+    "enablePush": "Enable Browser Notifications",
+    "pushEnabled": "Browser notifications enabled",
+    "pushBlocked": "Notifications blocked in browser settings",
+    "bgNotice": "Alarms play reliably while this app tab is open. Guaranteed background wake-up when a browser is fully closed requires platform-level push notifications or a native mobile app.",
+    "history": "Alarm History",
+    "ringing": "Alarm Ringing",
+    "ringtones": {
+      "classic_bell": "Classic Bell",
+      "digital_alarm": "Digital Alarm",
+      "kitchen_timer": "Kitchen Timer",
+      "soft_reminder": "Soft Reminder",
+      "emergency_alert": "Emergency Alert",
+      "double_beep": "Double Beep",
+      "morning_bell": "Morning Bell",
+      "notification_tone": "Notification Tone"
+    }
+  },
+  "audit": {
+    "title": "Immutable Audit Log",
+    "subtitle": "Chronological record of security, provisioning, checklist, verification, and temperature actions.",
+    "actor": "Actor",
+    "action": "Action",
+    "target": "Target",
+    "details": "Details",
+    "timestamp": "Timestamp",
+    "immutableBanner": "Audit records are append-only and cannot be erased by company users."
+  }
+}

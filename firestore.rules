@@ -1,0 +1,349 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net — default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isSuperAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'mam017523880@gmail.com' ||
+        exists(/databases/$(database)/documents/superAdmins/$(request.auth.uid))
+      );
+    }
+
+    // Master Gate helpers — tenant isolation enforced at DB layer
+    function memberPath(companyId, uid) {
+      return /databases/$(database)/documents/companies/$(companyId)/members/$(uid);
+    }
+    function isActiveMember(companyId) {
+      return isSignedIn() &&
+        exists(memberPath(companyId, request.auth.uid)) &&
+        get(memberPath(companyId, request.auth.uid)).data.status == 'active';
+    }
+    function memberRole(companyId) {
+      return get(memberPath(companyId, request.auth.uid)).data.role;
+    }
+    function isCompanyAdmin(companyId) {
+      return isSuperAdmin() || (isActiveMember(companyId) && memberRole(companyId) == 'admin');
+    }
+    function isManagerOrAbove(companyId) {
+      return isSuperAdmin() || (isActiveMember(companyId) && memberRole(companyId) in ['admin', 'manager']);
+    }
+    function isSupervisorOrAbove(companyId) {
+      return isSuperAdmin() || (isActiveMember(companyId) && memberRole(companyId) in ['admin', 'manager', 'supervisor']);
+    }
+
+    // Entity validation blueprints
+    function isValidCompany(data) {
+      return data.keys().hasAll(['name', 'subdomain', 'companyCode', 'status', 'plan', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'subdomain', 'companyCode', 'status', 'plan', 'country', 'brandColor', 'logoUrl', 'requireStaff2FA', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.subdomain is string && data.subdomain.size() >= 2 && data.subdomain.size() <= 64 &&
+        data.subdomain.matches('^[a-z0-9-]+$') &&
+        data.companyCode is string && data.companyCode.size() == 4 && data.companyCode.matches('^[0-9]{4}$') &&
+        data.status in ['active', 'suspended'] &&
+        data.plan in ['enterprise', 'standard', 'trial'];
+    }
+
+    function isValidMember(data, companyId) {
+      return data.keys().hasAll(['uid', 'companyId', 'role', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'companyId', 'employeeId', 'role', 'status', 'language', 'createdAt']) &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.companyId == companyId &&
+        data.role in ['admin', 'manager', 'supervisor', 'staff'] &&
+        data.status in ['active', 'suspended'];
+    }
+
+    function isValidEmployee(data, companyId) {
+      return data.keys().hasAll(['companyId', 'fullName', 'employeeCode', 'username', 'role', 'status', 'language', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'fullName', 'employeeCode', 'username', 'role', 'department', 'country', 'status', 'language', 'totpEnabled', 'permissions', 'createdAt', 'updatedAt']) &&
+        data.companyId == companyId &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.employeeCode is string && data.employeeCode.size() == 4 && data.employeeCode.matches('^[0-9]{4}$') &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 64 &&
+        data.role in ['admin', 'manager', 'supervisor', 'staff'] &&
+        data.status in ['active', 'suspended'] &&
+        data.language in ['bn', 'en', 'ar'] &&
+        (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 20));
+    }
+
+    function isValidSection(data, companyId) {
+      return data.keys().hasAll(['companyId', 'name', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'name', 'category', 'status', 'createdAt']) &&
+        data.companyId == companyId &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.status in ['active', 'archived'];
+    }
+
+    function isValidChecklist(data, companyId) {
+      return data.keys().hasAll(['companyId', 'title', 'category', 'sectionId', 'priority', 'version', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'title', 'description', 'category', 'sectionId', 'assignedEmployeeId', 'priority', 'deadline', 'recurrence', 'requirePhoto', 'requireTemp', 'tempMin', 'tempMax', 'version', 'active', 'createdAt', 'updatedAt']) &&
+        data.companyId == companyId &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.category in ['opening', 'closing', 'operation', 'cleaning', 'food_safety', 'temperature', 'equipment', 'hygiene', 'maintenance'] &&
+        data.priority in ['low', 'normal', 'high', 'critical'] &&
+        data.version is number && data.version >= 1 &&
+        data.active is bool;
+    }
+
+    function isValidSubmission(data, companyId) {
+      return data.keys().hasAll(['companyId', 'templateId', 'employeeUid', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'templateId', 'templateVersion', 'title', 'category', 'sectionId', 'employeeId', 'employeeUid', 'status', 'temperatureReading', 'photoUrl', 'employeeComment', 'supervisorComment', 'rejectionReason', 'reviewerUid', 'createdAt', 'updatedAt']) &&
+        data.companyId == companyId &&
+        data.templateId is string && data.templateId.size() <= 128 &&
+        data.employeeUid is string && data.employeeUid.size() <= 128 &&
+        data.status in ['pending', 'in_progress', 'submitted', 'under_review', 'approved', 'rejected'] &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 200000)) &&
+        (!('employeeComment' in data) || (data.employeeComment is string && data.employeeComment.size() <= 1000)) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 1000));
+    }
+
+    function isValidEquipment(data, companyId) {
+      return data.keys().hasAll(['companyId', 'name', 'code', 'minTemp', 'maxTemp', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'name', 'code', 'location', 'type', 'minTemp', 'maxTemp', 'createdAt']) &&
+        data.companyId == companyId &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.code is string && data.code.size() <= 40 &&
+        data.minTemp is number && data.maxTemp is number && data.minTemp <= data.maxTemp;
+    }
+
+    function isValidTemperatureLog(data, companyId) {
+      return data.keys().hasAll(['companyId', 'equipmentId', 'reading', 'isAlert', 'employeeUid', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'equipmentId', 'reading', 'minTemp', 'maxTemp', 'isAlert', 'employeeUid', 'correctiveAction', 'verifiedByUid', 'createdAt']) &&
+        data.companyId == companyId &&
+        data.equipmentId is string && data.equipmentId.size() <= 128 &&
+        data.reading is number &&
+        data.isAlert is bool &&
+        data.employeeUid is string && data.employeeUid.size() <= 128;
+    }
+
+    function isValidMessage(data, companyId) {
+      return data.keys().hasAll(['companyId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'senderUid', 'senderName', 'senderRole', 'text', 'attachmentUrl', 'createdAt']) &&
+        data.companyId == companyId &&
+        data.senderUid == request.auth.uid &&
+        data.senderName is string && data.senderName.size() <= 120 &&
+        data.senderRole in ['admin', 'manager', 'supervisor', 'staff'] &&
+        data.text is string && data.text.size() <= 2000 &&
+        (!('attachmentUrl' in data) || (data.attachmentUrl is string && data.attachmentUrl.size() <= 200000));
+    }
+
+    function isValidNotice(data, companyId) {
+      return data.keys().hasAll(['companyId', 'title', 'description', 'authorUid', 'priority', 'pinned', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'title', 'description', 'authorUid', 'authorName', 'priority', 'pinned', 'expiresAt', 'createdAt']) &&
+        data.companyId == companyId &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 180 &&
+        data.description is string && data.description.size() <= 3000 &&
+        data.priority in ['normal', 'important', 'urgent', 'critical'] &&
+        data.pinned is bool;
+    }
+
+    function isValidAlarm(data, companyId) {
+      return data.keys().hasAll(['companyId', 'ownerUid', 'title', 'time', 'scheduleType', 'ringtone', 'enabled', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'ownerUid', 'title', 'description', 'time', 'scheduleType', 'days', 'customDate', 'ringtone', 'enabled', 'snoozeMinutes', 'createdAt']) &&
+        data.companyId == companyId &&
+        data.ownerUid == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.time is string && data.time.matches('^[0-2][0-9]:[0-5][0-9]$') &&
+        data.scheduleType in ['daily', 'weekly', 'custom'] &&
+        data.enabled is bool;
+    }
+
+    function isValidAuditLog(data, companyId) {
+      return data.keys().hasAll(['companyId', 'actorUid', 'action', 'targetType', 'createdAt']) &&
+        data.keys().hasOnly(['companyId', 'actorUid', 'actorName', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+        data.companyId == companyId &&
+        data.actorUid == request.auth.uid &&
+        data.action is string && data.action.size() <= 100 &&
+        data.targetType is string && data.targetType.size() <= 60;
+    }
+
+    // Platform super admin registry
+    match /superAdmins/{uid} {
+      allow get: if isValidId(uid) && isSuperAdmin();
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // Tenant Companies
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && (isSuperAdmin() || isActiveMember(companyId));
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(companyId) && isSuperAdmin() && isValidCompany(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(companyId) && isValidCompany(incoming()) && (isSuperAdmin() && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time);
+      allow delete: if false;
+
+      // Membership Master Gate
+      match /members/{uid} {
+        allow get: if isValidId(uid) && (isSuperAdmin() || request.auth.uid == uid || isCompanyAdmin(companyId));
+        allow list: if isSuperAdmin() || isCompanyAdmin(companyId);
+        allow create: if isValidId(uid) && isSuperAdmin() && isValidMember(incoming(), companyId) && incoming().createdAt == request.time;
+        allow update: if isValidId(uid) && isValidMember(incoming(), companyId) && (
+          (isSuperAdmin() && incoming().createdAt == existing().createdAt) ||
+          (request.auth.uid == uid && incoming().diff(existing()).affectedKeys().hasOnly(['language']))
+        );
+        allow delete: if false;
+      }
+
+      // Employee directory (non-PII)
+      match /employees/{employeeId} {
+        allow get: if isValidId(employeeId) && (isSuperAdmin() || isActiveMember(companyId));
+        allow list: if isSuperAdmin() || (isActiveMember(companyId) && resource.data.companyId == companyId);
+        allow create: if isValidId(employeeId) && isSuperAdmin() && isValidEmployee(incoming(), companyId) && incoming().createdAt == request.time;
+        allow update: if isValidId(employeeId) && isValidEmployee(incoming(), companyId) && (
+          (isSuperAdmin() && incoming().companyId == existing().companyId && incoming().createdAt == existing().createdAt) ||
+          (isCompanyAdmin(companyId) && incoming().diff(existing()).affectedKeys().hasOnly(['department', 'status', 'updatedAt']) && incoming().updatedAt == request.time)
+        );
+        allow delete: if false;
+
+        // Isolated PII subcollection
+        match /private/{docId} {
+          allow get: if isValidId(docId) && (isSuperAdmin() || isCompanyAdmin(companyId) || resource.data.ownerUid == request.auth.uid);
+          allow list: if false;
+          allow create, update: if isValidId(docId) && isSuperAdmin() && incoming().companyId == companyId;
+          allow delete: if false;
+        }
+      }
+
+      // Kitchen Sections
+      match /sections/{sectionId} {
+        allow get: if isValidId(sectionId) && (isSuperAdmin() || isActiveMember(companyId));
+        allow list: if isSuperAdmin() || (isActiveMember(companyId) && resource.data.companyId == companyId);
+        allow create: if isValidId(sectionId) && isManagerOrAbove(companyId) && isValidSection(incoming(), companyId) && incoming().createdAt == request.time;
+        allow update: if isValidId(sectionId) && isValidSection(incoming(), companyId) && isManagerOrAbove(companyId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'status']) &&
+          incoming().companyId == existing().companyId;
+        allow delete: if false;
+      }
+
+      // Versioned Checklist Templates
+      match /checklists/{checklistId} {
+        allow get: if isValidId(checklistId) && (isSuperAdmin() || isActiveMember(companyId));
+        allow list: if isSuperAdmin() || (isActiveMember(companyId) && resource.data.companyId == companyId);
+        allow create: if isValidId(checklistId) && isManagerOrAbove(companyId) && isValidChecklist(incoming(), companyId) && incoming().createdAt == request.time;
+        allow update: if isValidId(checklistId) && isValidChecklist(incoming(), companyId) && isManagerOrAbove(companyId) &&
+          incoming().companyId == existing().companyId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().version >= existing().version + 1;
+        allow delete: if false;
+      }
+
+      // Checklist Submissions (no self-approval, terminal state locking)
+      match /submissions/{submissionId} {
+        allow get: if isValidId(submissionId) && (isSuperAdmin() || isSupervisorOrAbove(companyId) || resource.data.employeeUid == request.auth.uid);
+        allow list: if isSuperAdmin() ||
+          (isSupervisorOrAbove(companyId) && resource.data.companyId == companyId) ||
+          (isActiveMember(companyId) && resource.data.companyId == companyId && resource.data.employeeUid == request.auth.uid);
+        allow create: if isValidId(submissionId) && isActiveMember(companyId) && isValidSubmission(incoming(), companyId) &&
+          incoming().employeeUid == request.auth.uid &&
+          incoming().status in ['pending', 'in_progress', 'submitted'] &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(submissionId) && isValidSubmission(incoming(), companyId) && (
+          isSuperAdmin() ||
+          // Staff submits own non-terminal task
+          (existing().status in ['pending', 'in_progress', 'rejected'] &&
+            existing().employeeUid == request.auth.uid &&
+            incoming().status in ['in_progress', 'submitted'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'temperatureReading', 'photoUrl', 'employeeComment', 'updatedAt']) &&
+            incoming().updatedAt == request.time) ||
+          // Supervisor/Manager/Admin reviews someone ELSE's submission (prevents self-approval)
+          (existing().status in ['submitted', 'under_review'] &&
+            isSupervisorOrAbove(companyId) &&
+            existing().employeeUid != request.auth.uid &&
+            incoming().status in ['under_review', 'approved', 'rejected'] &&
+            incoming().reviewerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'supervisorComment', 'rejectionReason', 'reviewerUid', 'updatedAt']) &&
+            incoming().updatedAt == request.time)
+        );
+        allow delete: if false;
+      }
+
+      // Equipment
+      match /equipment/{equipmentId} {
+        allow get: if isValidId(equipmentId) && (isSuperAdmin() || isActiveMember(companyId));
+        allow list: if isSuperAdmin() || (isActiveMember(companyId) && resource.data.companyId == companyId);
+        allow create: if isValidId(equipmentId) && isManagerOrAbove(companyId) && isValidEquipment(incoming(), companyId) && incoming().createdAt == request.time;
+        allow update: if isValidId(equipmentId) && isValidEquipment(incoming(), companyId) && isManagerOrAbove(companyId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'location', 'minTemp', 'maxTemp']) &&
+          incoming().companyId == existing().companyId;
+        allow delete: if false;
+      }
+
+      // Immutable Temperature Logs
+      match /temperatureLogs/{logId} {
+        allow get: if isValidId(logId) && (isSuperAdmin() || isActiveMember(companyId));
+        allow list: if isSuperAdmin() || (isActiveMember(companyId) && resource.data.companyId == companyId);
+        allow create: if isValidId(logId) && isActiveMember(companyId) && isValidTemperatureLog(incoming(), companyId) &&
+          incoming().employeeUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(logId) && isValidTemperatureLog(incoming(), companyId) && isSupervisorOrAbove(companyId) &&
+          incoming().reading == existing().reading &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['correctiveAction', 'verifiedByUid']);
+        allow delete: if false;
+      }
+
+      // Real-time company group chat
+      match /messages/{messageId} {
+        allow get: if isValidId(messageId) && (isSuperAdmin() || isActiveMember(companyId));
+        allow list: if isSuperAdmin() || (isActiveMember(companyId) && resource.data.companyId == companyId);
+        allow create: if isValidId(messageId) && isActiveMember(companyId) && isValidMessage(incoming(), companyId) && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Notice Board (Staff read-only)
+      match /notices/{noticeId} {
+        allow get: if isValidId(noticeId) && (isSuperAdmin() || isActiveMember(companyId));
+        allow list: if isSuperAdmin() || (isActiveMember(companyId) && resource.data.companyId == companyId);
+        allow create: if isValidId(noticeId) && isSupervisorOrAbove(companyId) && isValidNotice(incoming(), companyId) &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(noticeId) && isValidNotice(incoming(), companyId) && isSupervisorOrAbove(companyId) &&
+          incoming().companyId == existing().companyId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'pinned', 'expiresAt']);
+        allow delete: if false;
+      }
+
+      // Personal Alarms (strictly owner-scoped)
+      match /alarms/{alarmId} {
+        allow get: if isValidId(alarmId) && isActiveMember(companyId) && resource.data.ownerUid == request.auth.uid;
+        allow list: if isActiveMember(companyId) && resource.data.companyId == companyId && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(alarmId) && isActiveMember(companyId) && isValidAlarm(incoming(), companyId) && incoming().createdAt == request.time;
+        allow update: if isValidId(alarmId) && isValidAlarm(incoming(), companyId) && isActiveMember(companyId) &&
+          existing().ownerUid == request.auth.uid &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'time', 'scheduleType', 'days', 'customDate', 'ringtone', 'enabled', 'snoozeMinutes']);
+        allow delete: if isValidId(alarmId) && isActiveMember(companyId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // Immutable Audit Logs (append-only)
+      match /auditLogs/{auditId} {
+        allow get: if isValidId(auditId) && (isSuperAdmin() || isCompanyAdmin(companyId));
+        allow list: if isSuperAdmin() || (isCompanyAdmin(companyId) && resource.data.companyId == companyId);
+        allow create: if isValidId(auditId) && (isSuperAdmin() || isActiveMember(companyId)) && isValidAuditLog(incoming(), companyId) && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}
