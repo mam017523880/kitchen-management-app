@@ -9,7 +9,7 @@ import type {
 
 export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 export const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
-export const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -372,3 +372,53 @@ export function validateImageFile(file: { type: string; size: number }): {
   }
   return { valid: true };
 }
+
+export function isSessionRestorable(
+  session:
+    | {
+        userId?: string;
+        role?: UserRole;
+        companyId?: string | null;
+        expiresAt?: string;
+        totpVerified?: boolean;
+        isFirebaseAuth?: boolean;
+      }
+    | null
+    | undefined,
+  companies: Array<{ id: string; status: string; requireStaff2FA?: boolean }>,
+  employees: Array<{ id: string; companyId: string; status: string; role: string }>,
+  nowMs: number = Date.now()
+): boolean {
+  if (!session || !session.userId || !session.role || !session.expiresAt) {
+    return false;
+  }
+  const expiresMs = new Date(session.expiresAt).getTime();
+  if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+    return false;
+  }
+  if (session.role === 'super_admin') {
+    return Boolean(session.totpVerified || session.isFirebaseAuth);
+  }
+  if (!session.companyId) {
+    return false;
+  }
+  const company = companies.find((c) => c.id === session.companyId);
+  if (!company || company.status !== 'active') {
+    return false;
+  }
+  const employee = employees.find(
+    (e) => e.id === session.userId && e.companyId === session.companyId
+  );
+  if (!employee || employee.status !== 'active') {
+    return false;
+  }
+  if (
+    requiresTwoFactor(session.role, { requireStaff2FA: Boolean(company.requireStaff2FA) }) &&
+    !session.totpVerified &&
+    !session.isFirebaseAuth
+  ) {
+    return false;
+  }
+  return true;
+}
+

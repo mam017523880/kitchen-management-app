@@ -7,9 +7,11 @@ import {
   evaluateTemperature,
   findTenantCompany,
   getRolePermissions,
+  isSessionRestorable,
   normalizeDigits,
   requiresTwoFactor,
   resolveSubdomainFromLocation,
+  SESSION_TTL_MS,
   validateImageFile,
   validateNewEmployee,
 } from './securityCore';
@@ -258,4 +260,88 @@ test('normalizeDigits converts Bangla and Arabic-Indic numerals to ASCII digits'
   assert.equal(normalizeDigits('٠٥٧١'), '0571');
   assert.equal(normalizeDigits('0000'), '0000');
 });
+
+test('isSessionRestorable enforces expiry, active company/employee status, and 2FA rules', () => {
+  const now = 1700000000000;
+  const future = new Date(now + 60_000).toISOString();
+  const past = new Date(now - 60_000).toISOString();
+  const emps = [
+    { id: 'emp_a1', companyId: 'comp_a', status: 'active', role: 'admin' },
+    { id: 'emp_a2', companyId: 'comp_a', status: 'active', role: 'staff' },
+    { id: 'emp_a3', companyId: 'comp_a', status: 'suspended', role: 'staff' },
+  ];
+
+  // Super Admin with TOTP verified and valid expiry restores
+  assert.equal(
+    isSessionRestorable(
+      { userId: 'sa_1', role: 'super_admin', companyId: null, expiresAt: future, totpVerified: true },
+      [],
+      [],
+      now
+    ),
+    true
+  );
+  // Super Admin without TOTP or Firebase auth rejected
+  assert.equal(
+    isSessionRestorable(
+      { userId: 'sa_1', role: 'super_admin', companyId: null, expiresAt: future, totpVerified: false },
+      [],
+      [],
+      now
+    ),
+    false
+  );
+  // Expired session rejected
+  assert.equal(
+    isSessionRestorable(
+      { userId: 'sa_1', role: 'super_admin', companyId: null, expiresAt: past, totpVerified: true },
+      [],
+      [],
+      now
+    ),
+    false
+  );
+  // Active staff without 2FA when company doesn't require it restores
+  assert.equal(
+    isSessionRestorable(
+      { userId: 'emp_a2', role: 'staff', companyId: 'comp_a', expiresAt: future, totpVerified: false },
+      companies,
+      emps,
+      now
+    ),
+    true
+  );
+  // Admin without 2FA rejected
+  assert.equal(
+    isSessionRestorable(
+      { userId: 'emp_a1', role: 'admin', companyId: 'comp_a', expiresAt: future, totpVerified: false },
+      companies,
+      emps,
+      now
+    ),
+    false
+  );
+  // Suspended employee rejected
+  assert.equal(
+    isSessionRestorable(
+      { userId: 'emp_a3', role: 'staff', companyId: 'comp_a', expiresAt: future, totpVerified: false },
+      companies,
+      emps,
+      now
+    ),
+    false
+  );
+  // Deleted/missing company rejected
+  assert.equal(
+    isSessionRestorable(
+      { userId: 'emp_a2', role: 'staff', companyId: 'comp_deleted', expiresAt: future, totpVerified: false },
+      companies,
+      emps,
+      now
+    ),
+    false
+  );
+  assert.equal(SESSION_TTL_MS, 7 * 24 * 60 * 60 * 1000);
+});
+
 

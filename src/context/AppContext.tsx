@@ -35,6 +35,7 @@ import {
   canTransitionSubmission,
   evaluateTemperature,
   findTenantCompany,
+  isSessionRestorable,
   LOCKOUT_DURATION_MS,
   MAX_FAILED_LOGIN_ATTEMPTS,
   normalizeDigits,
@@ -57,6 +58,22 @@ import { switchLanguage } from '../i18n';
 
 const DB_STORAGE_KEY = 'km_enterprise_db_v1';
 const THEME_STORAGE_KEY = 'km_theme_v1';
+const SESSION_STORAGE_KEY = 'km_auth_session_v1';
+const VIEW_STORAGE_KEY = 'km_active_view_v1';
+const VALID_APP_VIEWS: ReadonlyArray<AppView> = [
+  'dashboard',
+  'super_admin',
+  'checklists',
+  'verification',
+  'temperature',
+  'chat',
+  'notices',
+  'alarms',
+  'employees',
+  'audit',
+  'reports',
+  'settings',
+];
 
 interface ResetOtpState {
   email: string;
@@ -255,6 +272,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (!cancelled) {
         setDb(initial);
+        try {
+          const rawSession = window.localStorage.getItem(SESSION_STORAGE_KEY);
+          if (rawSession) {
+            const parsed = JSON.parse(rawSession) as AuthSession;
+            if (isSessionRestorable(parsed, initial.companies, initial.employees)) {
+              const sanitizedSession: AuthSession =
+                parsed.role === 'super_admin' &&
+                parsed.activeViewCompanyId &&
+                !initial.companies.some((c) => c.id === parsed.activeViewCompanyId)
+                  ? { ...parsed, activeViewCompanyId: null }
+                  : parsed;
+              setSession(sanitizedSession);
+              const savedView = window.localStorage.getItem(VIEW_STORAGE_KEY) as AppView | null;
+              if (savedView && VALID_APP_VIEWS.includes(savedView)) {
+                setActiveView(savedView);
+              } else {
+                setActiveView(
+                  sanitizedSession.role === 'super_admin' && !sanitizedSession.activeViewCompanyId
+                    ? 'super_admin'
+                    : 'dashboard'
+                );
+              }
+            } else {
+              window.localStorage.removeItem(SESSION_STORAGE_KEY);
+              window.localStorage.removeItem(VIEW_STORAGE_KEY);
+            }
+          }
+        } catch {
+          window.localStorage.removeItem(SESSION_STORAGE_KEY);
+          window.localStorage.removeItem(VIEW_STORAGE_KEY);
+        }
         setReady(true);
       }
       testFirestoreConnection().catch(() => {});
@@ -280,6 +328,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Ignore quota errors on large base64 photos
     }
   }, [db, ready]);
+
+  // Persist authenticated session and active view across page reloads
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      if (session) {
+        window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+      } else {
+        window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [session, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      if (session) {
+        window.localStorage.setItem(VIEW_STORAGE_KEY, activeView);
+      } else {
+        window.localStorage.removeItem(VIEW_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activeView, session, ready]);
 
   // Register PWA service worker
   useEffect(() => {
@@ -926,6 +1001,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPending2FA(null);
     setRingingAlarm(null);
     setActiveView('dashboard');
+    try {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      window.localStorage.removeItem(VIEW_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     try {
       await signOut(getFirebaseAuth());
     } catch {
